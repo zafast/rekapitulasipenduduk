@@ -1,0 +1,183 @@
+<script>
+/* ======================================================
+ * validation.html — FINAL
+ * ======================================================
+ * Semua fungsi VALIDASI DATA
+ * Tidak ada DOM, tidak ada API
+ * ====================================================== */
+
+/* =====================
+ * BASIC HELPERS
+ * ===================== */
+
+// hanya angka
+function isNumeric(val) {
+  return /^[0-9]+$/.test(String(val || ""));
+}
+
+// trim aman
+function safeTrim(val) {
+  return String(val || "").trim();
+}
+
+/* =====================
+ * VALIDASI KK
+ * ===================== */
+
+window.validateKK = function (data) {
+
+  if (!data["NO KK"])
+    return { valid: false, message: "NO KK wajib diisi" };
+
+  if (!/^\d{16}$/.test(data["NO KK"]))
+    return { valid: false, message: "NO KK harus 16 digit angka" };
+
+  if (!data["NIK"])
+    return { valid: false, message: "NIK wajib diisi" };
+
+  if (!/^\d{16}$/.test(data["NIK"]))
+    return { valid: false, message: "NIK harus 16 digit angka" };
+
+  if (!data["Nama Kepala Klg"])
+    return { valid: false, message: "Nama Kepala Keluarga wajib diisi" };
+
+  if (!data["RT"] || !data["RW"])
+    return { valid: false, message: "RT dan RW wajib diisi" };
+
+  return { valid: true };
+};
+
+/* =====================
+ * VALIDASI NIK
+ * ===================== */
+
+function validateNIK(nik) {
+  nik = safeTrim(nik);
+
+  if (!nik) {
+    return { valid: false, message: "NIK wajib diisi." };
+  }
+
+  if (!isNumeric(nik)) {
+    return { valid: false, message: "NIK harus berupa angka." };
+  }
+
+  if (nik.length !== 16) {
+    return { valid: false, message: "NIK harus 16 digit." };
+  }
+
+  return { valid: true };
+}
+
+/* =====================
+ * VALIDASI FIELD WAJIB
+ * ===================== */
+
+function validateRequired(value, label) {
+  if (!safeTrim(value)) {
+    return {
+      valid: false,
+      message: `${label || "Field"} wajib diisi.`
+    };
+  }
+  return { valid: true };
+}
+
+/* =====================
+ * VALIDASI DATA KEPALA KELUARGA
+ * ===================== */
+
+function validateKepalaKeluarga(data) {
+  let r;
+
+  r = validateNoKK(data["NO KK"] || data.no_kk);
+  if (!r.valid) return r;
+
+  r = validateNIK(data["NIK"] || data.nik);
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Nama Kepala Klg"] || data.nama_kepala, "Nama Kepala Keluarga");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Alamat"] || data.alamat, "Alamat");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["RT"] || data.rt, "RT");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["RW"] || data.rw, "RW");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Desa_Kelurahan"] || data.desa, "Desa / Kelurahan");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Kecamatan"] || data.kecamatan, "Kecamatan");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Kabupaten_Kota"] || data.kabupaten, "Kabupaten / Kota");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Provinsi"] || data.provinsi, "Provinsi");
+  if (!r.valid) return r;
+
+  return { valid: true };
+}
+
+/* =====================
+ * VALIDASI DATA ANGGOTA
+ * ===================== */
+
+function validateAnggotaKeluarga(data) {
+  let r;
+
+  r = validateNoKK(data["NO KK"] || data.no_kk);
+  if (!r.valid) return r;
+
+  r = validateNIK(data["NIK"] || data.nik);
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Nama Lengkap"] || data.nama, "Nama Lengkap");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Hubungan dlm Klg"] || data.hubungan, "Hubungan Keluarga");
+  if (!r.valid) return r;
+
+  r = validateRequired(data["Jenis Kelamin"] || data.jenis_kelamin, "Jenis Kelamin");
+  if (!r.valid) return r;
+
+  return { valid: true };
+}
+
+/* =====================
+ * CONFIRM HAPUS (AMAN)
+ * ===================== */
+
+function confirmDelete(text = "HAPUS") {
+  const input = prompt(`Ketik "${text}" untuk melanjutkan:`);
+  if (!input) return false;
+  return input.trim().toUpperCase() === text.toUpperCase();
+}
+
+</script>
+
+<script>
+/* =====================
+ * VALIDASI NO KK (UNTUK SEARCH)
+ * ===================== */
+window.validateNoKK = function (noKK) {
+  noKK = String(noKK || '').trim();
+
+  if (!noKK) {
+    alert('Nomor KK wajib diisi');
+    return false;
+  }
+
+  if (!/^\d{16}$/.test(noKK)) {
+    alert('Nomor KK harus 16 digit angka');
+    return false;
+  }
+
+  return true;
+};
+</script>
+

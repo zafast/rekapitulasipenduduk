@@ -1,0 +1,373 @@
+<script>
+
+// shortcut getElementById
+window.$ = function (id) {
+  return document.getElementById(id);
+};
+
+// loading overlay
+window.showLoading = function () {
+  const el = $('loadingOverlay');
+  if (el) el.style.display = 'flex';
+};
+
+window.hideLoading = function () {
+  const el = $('loadingOverlay');
+  if (el) el.style.display = 'none';
+};
+
+// toast sukses
+window.toastSuccess = function (msg = 'Berhasil') {
+  const toast = $('toastSuccess');
+  if (!toast) return;
+  toast.textContent = msg;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 2500);
+};
+
+// toast error
+window.toastError = function (msg) {
+  alert(msg || 'Terjadi kesalahan');
+};
+
+</script>
+
+<script>
+/* ===============================
+ * SHOW / HIDE (WAJIB ADA)
+ * =============================== */
+window.show = function (el) {
+  if (!el) return;
+  el.style.display = 'block';
+};
+
+window.hide = function (el) {
+  if (!el) return;
+  el.style.display = 'none';
+};
+</script>
+
+
+<script>
+/* ======================================================
+ * VIEW RESET (AMAN WALAU ELEMENT TIDAK ADA)
+ * ====================================================== */
+function clearViewKeluarga() {
+  const nama = $('kk_nama_view');
+  const alamat = $('kk_alamat_view');
+  const tbody = document.getElementById('tbody'); // ✅ SAMA DENGAN RENDER
+
+  if (nama) nama.innerText = '-';
+  if (alamat) alamat.innerText = '-';
+  if (tbody) tbody.innerHTML = '';
+}
+
+</script>
+
+<script>
+/* ======================================================
+ * AUTO SYNC KK ➜ ANGGOTA
+ * ====================================================== */
+function syncKepalaKeAnggota() {
+  const noKK = $('kk_no')?.value || '';
+  const nik  = $('kk_nik')?.value || '';
+  const nama = $('kk_nama')?.value || '';
+
+  if ($('b_noKK')) $('b_noKK').value = noKK;
+  if ($('b_nik')) $('b_nik').value = nik;
+  if ($('b_nama')) $('b_nama').value = nama;
+  if ($('b_hubungan')) $('b_hubungan').value = 'Kepala Keluarga';
+}
+</script>
+
+
+
+<script>
+/* ======================================================
+ * RENDER — KEPALA KELUARGA
+ * ====================================================== */
+function renderKepalaKeluarga(k) {
+  if (!k) return;
+
+  const nama = document.getElementById('kk_nama_view');
+  const alamat = document.getElementById('kk_alamat_view');
+
+  if (nama) nama.innerText = k["Nama Kepala Klg"] || '-';
+  if (alamat) alamat.innerText = k["Alamat"] || '-';
+}
+</script>
+
+
+<script>
+/* ======================================================
+ * RENDER — KEPALA KELUARGA
+ * ====================================================== */
+function renderAnggotaKeluarga(list) {
+  const tbody = document.getElementById('tbody');
+  if (!tbody) return;
+
+  tbody.innerHTML = '';
+
+  if (!list.length) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="17" style="text-align:center;">
+          Tidak ada anggota
+        </td>
+      </tr>`;
+    return;
+  }
+
+  list.forEach(a => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${a["NO KK"] || '-'}</td>
+      <td>${a.NIK || '-'}</td>
+      <td>${a["Nama Lengkap"] || '-'}</td>
+      <td>${a["Hubungan dlm Klg"] || '-'}</td>
+      <td>${a["Jenis Kelamin"] || '-'}</td>
+      <td>${a["Tempat Lahir"] || '-'}</td>
+      <td>${a["Tanggal Lahir"] || '-'}</td>
+      <td>${a["Agama"] || '-'}</td>
+      <td>${a["Pendidikan"] || '-'}</td>
+      <td>${a["Jenis Pekerjaan"] || '-'}</td>
+      <td>${a["Status Perkawinan"] || '-'}</td>
+      <td>${a["Kewarganegaraan"] || '-'}</td>
+      <td>${a["No Paspor"] || '-'}</td>
+      <td>${a["No KITAP_KITAS"] || '-'}</td>
+      <td>${a["Ayah Kandung"] || '-'}</td>
+      <td>${a["Ibu Kandung"] || '-'}</td>
+      <td>
+        ${
+          a["Hubungan dlm Klg"] === "Kepala Keluarga"
+            ? `<span style="color:#9ca3af;font-size:12px">🔒 Kepala Keluarga</span>`
+            : `<button 
+                class="btn ghost" 
+                style="color:#e11d48" 
+                onclick="hapusAnggotaKeluarga('${a.NIK}', '${a["Hubungan dlm Klg"]}')">
+                🗑️
+              </button>`
+        }
+      </td>
+
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+</script>
+
+
+<script>
+window.hapusAnggotaKeluarga = function (nik, hubungan) {
+  if (!nik) return;
+
+  if (hubungan === 'Kepala Keluarga') {
+    alert('❌ Kepala Keluarga tidak boleh dihapus');
+    return;
+  }
+
+  if (!confirm('Yakin ingin menghapus anggota ini?')) return;
+
+  showLoading();
+
+  google.script.run
+    .withSuccessHandler(() => {
+      hideLoading();
+      alert('Anggota berhasil dihapus');
+
+      const noKK = document.getElementById('searchKK')?.value?.trim();
+      if (noKK) cariKeluarga();
+    })
+    .withFailureHandler(err => {
+      hideLoading();
+      console.error(err);
+      alert(err.message || 'Gagal menghapus anggota');
+    })
+    .hapusAnggotaByNIK(nik);
+};
+</script>
+
+
+
+<script>
+
+/* ======================================================
+ * DOM READY INIT
+ * ====================================================== */
+document.addEventListener('DOMContentLoaded', () => {
+
+  // auto sync kepala ➜ anggota
+  ['kk_no', 'kk_nik', 'kk_nama'].forEach(id => {
+    const el = $(id);
+    if (el) el.addEventListener('input', syncKepalaKeAnggota);
+  });
+
+});
+</script>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+
+  const btn = document.getElementById('btnCariKK');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      console.log('🔥 CARI DIKLIK (EVENT LISTENER)');
+      cariKeluarga();
+    });
+  }
+
+});
+</script>
+
+
+
+<script>
+/* ======================================================
+ * DOM READY INIT
+ * ====================================================== */
+document.addEventListener('DOMContentLoaded', () => {
+
+  // auto sync kepala ➜ anggota
+  ['kk_no', 'kk_nik', 'kk_nama'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', syncKepalaKeAnggota);
+  });
+
+});
+</script>
+
+<script>
+/* ======================================================
+ * SIMPAN KEPALA KELUARGA — FRONTEND
+ * (CALL BACKEND simpanKepalaDanAnggota)
+ * ====================================================== */
+window.simpanKepalaKeluarga = function () {
+
+  console.log("🔥 simpanKepalaKeluarga DIPANGGIL");
+
+  // ======================
+  // DATA KEPALA KELUARGA
+  // ======================
+  const dataA = {
+    "NO KK": $("kk_no")?.value?.trim(),
+    "NIK": $("kk_nik")?.value?.trim(),
+    "Nama Kepala Klg": $("kk_nama")?.value?.trim(),
+    "Alamat": $("kk_alamat")?.value?.trim(),
+    "RT": $("sel_rt")?.value,
+    "RW": $("sel_rw")?.value,
+    "Desa_Kelurahan": $("sel_desa")?.value,
+    "Kecamatan": $("sel_kec")?.value,
+    "Kabupaten_Kota": $("sel_kab")?.value,
+    "Provinsi": $("sel_prov")?.value,
+    "Kode Pos": $("kk_kodepos")?.value,
+    "Status Warga": $("kk_statuswarga")?.value
+  };
+
+  // ======================
+  // DATA ANGGOTA (KEPALA)
+  // ======================
+  const dataB = {
+    "NO KK": dataA["NO KK"],
+    "NIK": dataA["NIK"],
+    "Nama Lengkap": dataA["Nama Kepala Klg"],
+    "Hubungan dlm Klg": "Kepala Keluarga",
+    "Jenis Kelamin": $("b_kelamin")?.value,
+    "Tempat Lahir": $("b_tempatlahir")?.value,
+    "Tanggal Lahir": $("b_tgllahir")?.value,
+    "Agama": $("b_agama")?.value,
+    "Pendidikan": $("b_pendidikan")?.value,
+    "Jenis Pekerjaan": $("b_pekerjaan")?.value,
+    "Status Perkawinan": $("b_status")?.value,
+    "Kewarganegaraan": $("b_kewarganegaraan")?.value,
+    "No Paspor": $("b_paspor")?.value,
+    "No KITAP_KITAS": $("b_kitap")?.value,
+    "Ayah Kandung": $("b_ayah")?.value,
+    "Ibu Kandung": $("b_ibu")?.value
+  };
+
+  showLoading();
+
+  google.script.run
+    .withSuccessHandler(res => {
+      hideLoading();
+
+      if (!res || res.status === false) {
+        alert(res?.message || "Gagal menyimpan data");
+        return;
+      }
+
+      toastSuccess(res.message);
+      closeModal();
+      loadSummaryGlobal();
+
+      // auto refresh pencarian KK
+      $("searchKK").value = dataA["NO KK"];
+      cariKeluarga();
+    })
+    .withFailureHandler(err => {
+      hideLoading();
+      console.error(err);
+      alert(err.message || err);
+    })
+    // 🔥 INI YANG PENTING
+    .simpanKepalaDanAnggota(dataA, dataB);
+};
+</script>
+
+<script>
+ 
+/* ======================================================
+ * CARI KELUARGA — FINAL STABIL
+ * ====================================================== */
+
+ window.cariKeluarga = function () {
+  const noKK = document.getElementById('searchKK')?.value?.trim();
+  const msg  = document.getElementById('kkMessage');
+
+  if (!noKK) {
+    alert('Masukkan Nomor KK');
+    return;
+  }
+
+  showLoading();
+
+  google.script.run
+    .withSuccessHandler(res => {
+      hideLoading();
+
+      if (!res || !res.kepala) {
+        clearViewKeluarga();
+        alert('Data keluarga tidak ditemukan');
+        return;
+      }
+
+      // ✅ SIMPAN NO KK KE STATE
+      state.noKK = noKK;
+
+      renderKepalaKeluarga(res.kepala);
+      renderAnggotaKeluarga(res.anggota || []);
+
+      show(document.getElementById('btnTambahAnggota'));
+    })
+    .withFailureHandler(err => {
+      hideLoading();
+      console.error(err);
+      alert('Gagal mengambil data keluarga');
+    })
+    .getKeluargaByKK(noKK);
+};
+
+</script>
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,58 @@
+<script>
+/* ======================================================
+ * summary.html — FINAL
+ * ======================================================
+ * Statistik global warga
+ * Sumber: Code.gs → getSummaryWarga()
+ * ====================================================== */
+
+(function () {
+
+  /* =====================
+   * HELPERS
+   * ===================== */
+  const qs = id => document.getElementById(id);
+
+  function setText(id, value) {
+    const el = qs(id);
+    if (el) el.textContent = value ?? 0;
+  }
+
+  /* =====================
+   * RENDER
+   * ===================== */
+  function renderSummary(data) {
+    if (!data) return;
+
+    setText('sm_total', data.total);
+    setText('sm_asli', data.asli);
+    setText('sm_pendatang', data.pendatang);
+    setText('sm_laki', data.laki);
+    setText('sm_perempuan', data.perempuan);
+  }
+
+  /* =====================
+   * LOAD FROM API
+   * ===================== */
+  window.loadSummaryGlobal = function () {
+    if (typeof google === 'undefined') return;
+
+    google.script.run
+      .withSuccessHandler(res => {
+        renderSummary(res);
+      })
+      .withFailureHandler(err => {
+        console.error('Gagal load summary:', err);
+      })
+      .getSummaryWarga();
+  };
+
+  /* =====================
+   * AUTO INIT
+   * ===================== */
+  document.addEventListener('DOMContentLoaded', () => {
+    loadSummaryGlobal();
+  });
+
+})();
+</script>

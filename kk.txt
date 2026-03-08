@@ -1,0 +1,132 @@
+<script>
+/* ======================================================
+ * kk.html — FINAL (PATCH MINIMAL)
+ * ======================================================
+ * Search & render Kepala Keluarga + Anggota
+ * ====================================================== */
+
+(function () {
+
+  /* =====================
+   * HELPERS
+   * ===================== */
+  const qs = id => document.getElementById(id);
+
+  function show(el){ if(el) el.style.display='block'; }
+  function hide(el){ if(el) el.style.display='none'; }
+
+  function clearAnggotaTable(){
+    const tbody = qs('tbody');
+    if(!tbody) return;
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="17" style="text-align:center;color:#777">
+          Silakan cari Nomor KK terlebih dahulu.
+        </td>
+      </tr>`;
+  }
+
+  /* =====================
+   * RENDER KK
+   * ===================== */
+  function renderKK(data){
+    const box = qs('kkResult');
+    if(!box) return;
+
+    box.innerHTML = `
+      <div><b>NO KK:</b> ${data["NO KK"]}</div>
+      <div><b>Nama Kepala:</b> ${data["Nama Kepala Klg"]}</div>
+      <div><b>Alamat:</b> ${data["Alamat"]}</div>
+      <div><b>RT/RW:</b> ${data["RT"]}/${data["RW"]}</div>
+      <div><b>Desa:</b> ${data["Desa_Kelurahan"]}</div>
+      <div><b>Kecamatan:</b> ${data["Kecamatan"]}</div>
+      <div><b>Kab/Kota:</b> ${data["Kabupaten_Kota"]}</div>
+      <div><b>Provinsi:</b> ${data["Provinsi"]}</div>
+    `;
+    show(box);
+  }
+
+  /* =====================
+   * LOAD ANGGOTA (DIBIARKAN)
+   * ===================== */
+  function loadAnggota(noKK){
+    google.script.run
+      .withSuccessHandler(rows => renderAnggota(rows || []))
+      .withFailureHandler(err => {
+        console.error(err);
+        clearAnggotaTable();
+      })
+      .getAnggotaByKK(noKK);
+  }
+
+  /* =====================
+   * ACTIONS (TIDAK DIUBAH)
+   * ===================== */
+  window.hapusKepalaKeluarga = function(){
+    const noKK = qs('searchKK').value.trim();
+    if(!confirmDelete('HAPUS')) return;
+
+    showLoading();
+    google.script.run
+      .withSuccessHandler(()=>{
+        hideLoading();
+        showToast('Data berhasil dihapus');
+        qs('searchKK').value='';
+        hide(qs('kkResult'));
+        clearAnggotaTable();
+        loadSummaryGlobal();
+      })
+      .withFailureHandler(err=>{
+        hideLoading();
+        alert(err);
+      })
+      .hapusKepalaDanAnggota(noKK);
+  };
+
+  window.tambahAnggota = function () {
+    const searchKK = document.getElementById('searchKK');
+    const noKK = searchKK?.value?.trim();
+
+    // ❌ BELUM CARI KK
+    if (!noKK) {
+      alert('Silakan isi dan cari Nomor KK terlebih dahulu');
+      searchKK?.focus();
+      return;
+    }
+
+    // ✅ BUKA MODAL DULU
+    openModalAnggota();
+
+    // ⏱️ TUNGGU MODAL RENDER (AMAN)
+    setTimeout(() => {
+      const inputKK = document.getElementById('agt_noKK');
+      if (inputKK) {
+        inputKK.value = noKK;
+        console.log('✅ NO KK TERISI:', noKK);
+      } else {
+        console.error('❌ agt_noKK tidak ditemukan');
+      }
+    }, 50);
+  };
+
+  function resetFormAnggota() {
+    const ids = [
+      'agt_nik','agt_nama','agt_hubungan','agt_kelamin','agt_tempat',
+      'agt_tanggal','agt_agama','agt_pendidikan','agt_pekerjaan',
+      'agt_status','agt_kewarganegaraan','agt_paspor','agt_kitap',
+      'agt_ayah','agt_ibu'
+    ];
+
+    ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (el.tagName === 'SELECT') el.value = '';
+      else el.value = '';
+    });
+  }
+
+  
+})();
+</script>
+
+

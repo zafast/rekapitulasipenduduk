@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <title>Database Warga</title>
+  <?!= include('style') ?>
+</head>
+
+<body>
+
+  <?!= include('layout') ?>
+
+  <?!= include('state') ?>
+  <?!= include('api') ?>
+  <?!= include('utils') ?>
+  <?!= include('validation') ?>
+  <?!= include('wilayah') ?>
+  <?!= include('modal') ?>
+  <?!= include('summary') ?>
+  <?!= include('kk') ?>
+  <?!= include('anggota') ?>
+
+</body>
+</html>

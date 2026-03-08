@@ -1,0 +1,547 @@
+const SPREADSHEET_ID = '1bvp2MSqN06xVJU52e5AKCiOOPqLMrjrzZpqprY3WWaA'; // <-- kalau kosong, script akan mencoba SpreadsheetApp.getActive()
+function _getSS() {
+  try {
+    if (SPREADSHEET_ID && SPREADSHEET_ID.trim()) {
+      return SpreadsheetApp.openById(SPREADSHEET_ID.trim());
+    }
+    return SpreadsheetApp.getActive() || SpreadsheetApp.getActiveSpreadsheet();
+  } catch (e) {
+    Logger.log("Error membuka spreadsheet: " + e);
+    throw new Error("Gagal membuka spreadsheet. Pastikan SPREADSHEET_ID benar atau script ter-attach pada Spreadsheet.");
+  }
+}
+
+function doGet(e) {
+  return HtmlService.createTemplateFromFile('index')
+    .evaluate()
+    .setTitle('Database Warga')
+    .setFaviconUrl('https://www.google.com/favicon.ico')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+
+/**
+ * normalize header -> key
+ * "Desa/Kelurahan" -> "desa_kelurahan"
+ * "No KITAP/KITAS" -> "no_kitap_kitas"
+ */
+function headerToKey(header) {
+  if (!header && header !== 0) return '';
+  return String(header)
+    .trim()
+    .replace(/\//g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/__+/g, '_')
+    .toLowerCase();
+}
+
+/**
+ * getWilayah() => nested object
+ */
+function getWilayah(){
+  try {
+    const ss = _getSS();
+    const sh = ss.getSheetByName('Wilayah');
+    if(!sh) return {};
+    const data = sh.getDataRange().getValues();
+    if(!data || data.length < 2) return {};
+
+    const out = {};
+    const rows = data.slice(1);
+    rows.forEach(r=>{
+      const prov = String(r[0]||'').trim();
+      const kab = String(r[1]||'').trim();
+      const kec = String(r[2]||'').trim();
+      const desa = String(r[3]||'').trim();
+      const rw = String(r[4]||'').trim();
+      const rt = String(r[5]||'').trim();
+
+      if(!prov) return;
+      out[prov] = out[prov] || {};
+      out[prov][kab] = out[prov][kab] || {};
+      out[prov][kab][kec] = out[prov][kab][kec] || {};
+      out[prov][kab][kec][desa] = out[prov][kab][kec][desa] || {};
+      out[prov][kab][kec][desa][rw] = out[prov][kab][kec][desa][rw] || [];
+      if(rt && out[prov][kab][kec][desa][rw].indexOf(rt) === -1) {
+        out[prov][kab][kec][desa][rw].push(rt);
+      }
+    });
+
+    return out;
+  } catch(e){
+    Logger.log("getWilayah error: " + e);
+    return {};
+  }
+}
+
+/* ======================================================
+ * API GABUNGAN — 1 KELUARGA UTUH
+ * ====================================================== */
+function getKeluargaByKK(noKK) {
+  if (!noKK) return null;
+
+  const kepala = getKepalaKeluargaByKK(noKK);
+  const anggota = getAnggotaByKK(noKK);
+
+  // ❗ jangan return null hanya karena kepala kosong
+  if (!kepala && (!anggota || !anggota.length)) return null;
+
+  Logger.log('🔥 getKeluargaByKK OK: ' + noKK);
+
+  return {
+    noKK: String(noKK),
+    kepala: kepala || null,
+    anggota: anggota || []
+  };
+}
+
+
+
+
+// Ambil Kepala Keluarga berdasarkan No KK
+function getKepalaKeluargaByKK(noKK) {
+  if (!noKK) return null;
+
+  const ss = _getSS();
+  const sheet = ss.getSheetByName('Kepala Keluarga');
+  if (!sheet) return null;
+
+  const data = sheet.getDataRange().getValues();
+  if (data.length < 2) return null;
+
+  const headers = data[0].map(h => String(h).trim());
+  const idxKK = headers.indexOf('NO KK');
+  if (idxKK === -1) return null;
+
+  const tz = Session.getScriptTimeZone();
+  const row = data.slice(1).find(r => String(r[idxKK]).trim() === String(noKK).trim());
+  if (!row) return null;
+
+  const obj = {};
+  headers.forEach((h, i) => {
+    let val = row[i];
+    if (val instanceof Date) {
+      val = Utilities.formatDate(val, tz, "dd-MM-yyyy");
+    }
+    obj[h] = val;
+  });
+
+  return obj;
+}
+
+
+// Ambil Data Anggota berdasarkan No KK (defensive)
+function getAnggotaByKK(noKK) {
+  if (!noKK) return [];
+
+  const ss = _getSS();
+  const sheet = ss.getSheetByName("Anggota Keluarga");
+  if (!sheet) return [];
+
+  const data = sheet.getDataRange().getValues();
+  if (data.length < 2) return [];
+
+  const headers = data[0].map(h => String(h).trim());
+  const idxKK = headers.indexOf("NO KK");
+  if (idxKK === -1) return [];
+
+  const tz = Session.getScriptTimeZone();
+
+  return data.slice(1)
+    .filter(r => String(r[idxKK] || '').trim() === String(noKK).trim())
+    .map(r => {
+      const obj = {};
+      headers.forEach((h, i) => {
+        let val = r[i];
+
+        // ✅ FORMAT DATE SEKALI DI BACKEND
+        if (val instanceof Date) {
+          val = Utilities.formatDate(val, tz, "dd-MM-yyyy");
+        }
+
+        obj[h] = val;
+      });
+      return obj;
+    });
+}
+
+
+// simpanKepalaDanAnggota (lebih defensif)
+function simpanKepalaDanAnggota(dataA, dataB){
+  try {
+    const ss = _getSS();
+    const sheetKK = ss.getSheetByName('Kepala Keluarga');
+    if(!sheetKK) return { status: false, message: "Sheet 'Kepala Keluarga' tidak ditemukan." };
+    const sheetAng = ss.getSheetByName('Anggota Keluarga');
+    if(!sheetAng) return { status: false, message: "Sheet 'Anggota Keluarga' tidak ditemukan." };
+
+    if(!dataA || !dataA["NO KK"]) return { status: false, message: "NO KK kosong." };
+    if(String(dataA["NO KK"]).replace(/\D/g,'').length !== 16) return { status: false, message: "Nomor KK harus 16 digit angka." };
+    if(!dataA["NIK"] || String(dataA["NIK"]).replace(/\D/g,'').length !== 16) return { status: false, message: "NIK Kepala Keluarga harus 16 digit angka." };
+
+    // get headers Kepala Keluarga
+    const valuesKK = sheetKK.getDataRange().getValues();
+    if(!valuesKK || valuesKK.length === 0) return { status: false, message: "Sheet 'Kepala Keluarga' kosong atau tanpa header." };
+    const headersKK = valuesKK[0].map(h => String(h).trim());
+    const idxNoKK = headersKK.indexOf('NO KK');
+    if(idxNoKK === -1) return { status: false, message: "Kolom 'NO KK' tidak ditemukan di Kepala Keluarga." };
+
+    const existsKK = valuesKK.slice(1).some(function(r){
+      return String(r[idxNoKK]).trim() === String(dataA["NO KK"]).trim();
+    });
+    if(existsKK) return { status: false, message: "Nomor KK sudah terdaftar." };
+
+    // prepare newRow for Kepala Keluarga using headers mapping
+    const newRowKK = headersKK.map(function(h){
+      const key = String(h).trim();
+      // first try exact header from client data, then normalized key
+      return dataA.hasOwnProperty(key) ? dataA[key] : (dataA[headerToKey(key)] || "");
+    });
+
+    sheetKK.appendRow(newRowKK);
+
+    // ANGGOTA
+    const valuesAng = sheetAng.getDataRange().getValues();
+    const headersAng = valuesAng && valuesAng.length ? valuesAng[0].map(h => String(h).trim()) : [];
+    const newRowAng = headersAng.map(function(h){
+      const key = String(h).trim();
+      return dataB.hasOwnProperty(key) ? dataB[key] : (dataB[headerToKey(key)] || "");
+    });
+
+    sheetAng.appendRow(newRowAng);
+
+    return { status: true, message: "Kepala Keluarga & Anggota Pertama berhasil disimpan." };
+
+  } catch(e) {
+    Logger.log("simpanKepalaDanAnggota error: " + e);
+    return { status: false, message: "Error server: " + e.toString() };
+  }
+}
+
+
+// UPDATE Kepala Keluarga (lebih aman)
+function updateKepalaKeluarga(data) {
+  try {
+    const ss = _getSS();
+
+    // ============================
+    // 1️⃣ UPDATE SHEET KEPALA KELUARGA
+    // ============================
+    const shKK = ss.getSheetByName("Kepala Keluarga");
+    if (!shKK) return { status: false, message: "Sheet 'Kepala Keluarga' tidak ditemukan!" };
+
+    const dataKK = shKK.getDataRange().getValues();
+    const headerKK = dataKK[0].map(h => String(h).trim());
+    const colKK = {};
+    headerKK.forEach((h, i) => colKK[h] = i);
+
+    const rowIndexKK = dataKK.findIndex((r, i) =>
+      i > 0 && String(r[colKK["NO KK"]]).trim() === String(data["NO KK"]).trim()
+    );
+
+    if (rowIndexKK === -1)
+      return { status: false, message: "Data Kepala Keluarga tidak ditemukan!" };
+
+    const rowKK = rowIndexKK + 1;
+
+    // Helper aman
+    const safeSetKK = (col, value) => {
+      if (colKK.hasOwnProperty(col)) {
+        shKK.getRange(rowKK, colKK[col] + 1).setValue(value || "");
+      }
+    };
+
+    safeSetKK("NIK", data["NIK"]);
+    safeSetKK("Nama Kepala Klg", data["Nama Kepala Klg"]);
+    safeSetKK("Alamat", data["Alamat"]);
+    safeSetKK("RT", data["RT"]);
+    safeSetKK("RW", data["RW"]);
+    safeSetKK("Desa_Kelurahan", data["Desa_Kelurahan"]);
+    safeSetKK("Kecamatan", data["Kecamatan"]);
+    safeSetKK("Kabupaten_Kota", data["Kabupaten_Kota"]);
+    safeSetKK("Provinsi", data["Provinsi"]);
+    safeSetKK("Kode Pos", data["Kode Pos"]);
+    safeSetKK("Status Warga", data["Status Warga"]);
+    safeSetKK("Asal Kota", data["Asal Kota"]);
+
+
+    // ============================
+    // 2️⃣ UPDATE SHEET ANGGOTA KELUARGA
+    // ============================
+    const shA = ss.getSheetByName("Anggota Keluarga");
+    if (!shA) return { status: false, message: "Sheet 'Anggota Keluarga' tidak ditemukan!" };
+
+    const dataA = shA.getDataRange().getValues();
+    const headerA = dataA[0].map(h => String(h).trim());
+    const colA = {};
+    headerA.forEach((h, i) => colA[h] = i);
+
+    // cari baris anggota yg Hubungan = Kepala Keluarga
+    const rowIndexA = dataA.findIndex((r, i) =>
+      i > 0 &&
+      String(r[colA["NO KK"]]).trim() === String(data["NO KK"]).trim() &&
+      String(r[colA["Hubungan dlm Klg"]]).trim() === "Kepala Keluarga"
+    );
+
+    if (rowIndexA !== -1) {
+      const rowA = rowIndexA + 1;
+
+      const safeSetA = (col, value) => {
+        if (colA.hasOwnProperty(col)) {
+          shA.getRange(rowA, colA[col] + 1).setValue(value || "");
+        }
+      };
+
+      safeSetA("NIK", data["NIK"]);
+      safeSetA("Nama Lengkap", data["Nama Kepala Klg"]);
+    }
+
+
+    return { status: true, message: "Data Kepala Keluarga & Anggota berhasil diperbarui!" };
+
+  } catch (err) {
+    Logger.log("updateKepalaKeluarga error: " + err);
+    return { status: false, message: err.toString() };
+  }
+}
+
+
+// SIMPAN ANGGOTA (cek duplikat NIK)
+function simpanAnggotaKeluarga(data) {
+  try {
+    const ss = _getSS();
+    const sheet = ss.getSheetByName('Anggota Keluarga');
+    if (!sheet) return { status: false, message: "Sheet 'Anggota Keluarga' tidak ditemukan." };
+
+    const values = sheet.getDataRange().getValues();
+    if (!values || values.length === 0) return { status: false, message: "Sheet 'Anggota Keluarga' kosong atau tanpa header." };
+    const headers = values[0].map(h => String(h).trim());
+    const idxNIK = headers.indexOf('NIK');
+    if (idxNIK === -1) return { status: false, message: "Kolom 'NIK' tidak ditemukan." };
+
+    const allData = values.slice(1);
+    const exists = allData.some(r => String(r[idxNIK]||'').trim() === String(data["NIK"]||'').trim());
+    if (exists) return { status: false, message: "NIK sudah terdaftar dalam data anggota." };
+
+    const newRow = headers.map(h => data[h] || data[headerToKey(h)] || "");
+    sheet.appendRow(newRow);
+    return { status: true, message: "Data Anggota Keluarga berhasil disimpan." };
+  } catch (e) {
+    Logger.log("simpanAnggotaKeluarga error: " + e);
+    return { status: false, message: "Error: " + e.toString() };
+  }
+}
+
+
+// UPDATE ANGGOTA
+function updateAnggotaKeluarga(data) {
+  try {
+    const ss = _getSS();
+    const sheet = ss.getSheetByName('Anggota Keluarga');
+    if (!sheet) return { status: false, message: "Sheet 'Anggota Keluarga' tidak ditemukan." };
+
+    const values = sheet.getDataRange().getValues();
+    if (!values || values.length < 2) return { status: false, message: "Sheet 'Anggota Keluarga' kosong." };
+
+    const headers = values[0].map(h => String(h).trim());
+    const idxNIK = headers.indexOf('NIK');
+    if (idxNIK === -1) return { status: false, message: "Kolom 'NIK' tidak ditemukan." };
+
+    const rowIndex = values.findIndex((r, i) => i > 0 && String(r[idxNIK]||'').trim() === String(data["NIK"]||'').trim());
+    if (rowIndex === -1) return { status: false, message: "Data anggota tidak ditemukan." };
+
+    const newValues = headers.map(h => data[h] || data[headerToKey(h)] || "");
+    sheet.getRange(rowIndex + 1, 1, 1, headers.length).setValues([newValues]);
+
+    return { status: true, message: "Data anggota keluarga berhasil diupdate." };
+  } catch (e) {
+    Logger.log("updateAnggotaKeluarga error: " + e);
+    return { status: false, message: "Error: " + e.toString() };
+  }
+}
+
+
+// HAPUS ANGGOTA
+function hapusAnggotaByNIK(nik) {
+  if (!nik) throw new Error('NIK kosong');
+
+  const ss = _getSS();
+  const sh = ss.getSheetByName('Anggota Keluarga');
+  if (!sh) throw new Error('Sheet Anggota Keluarga tidak ditemukan');
+
+  const data = sh.getDataRange().getValues();
+  const header = data[0];
+
+  const idxNIK = header.indexOf('NIK');
+  const idxHub = header.indexOf('Hubungan dlm Klg');
+
+  if (idxNIK === -1 || idxHub === -1) {
+    throw new Error('Header wajib tidak ditemukan');
+  }
+
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][idxNIK]).trim() === String(nik).trim()) {
+
+      if (String(data[i][idxHub]).trim() === 'Kepala Keluarga') {
+        throw new Error('Kepala Keluarga tidak boleh dihapus');
+      }
+
+      sh.deleteRow(i + 1);
+      return true;
+    }
+  }
+
+  throw new Error('Data anggota tidak ditemukan');
+}
+
+
+
+
+// HAPUS KEPALA & ANGGOTA (aman)
+function hapusKepalaDanAnggota(noKK) {
+  try {
+    const ss = _getSS();
+    const sheetKK = ss.getSheetByName("Kepala Keluarga");
+    const sheetAnggota = ss.getSheetByName("Anggota Keluarga");
+    if (!sheetKK) return { status: false, message: "Sheet 'Kepala Keluarga' tidak ditemukan." };
+
+    const dataKK = sheetKK.getDataRange().getValues();
+    const headersKK = dataKK[0].map(h => String(h).trim());
+    const idxKK = headersKK.indexOf("NO KK");
+    if (idxKK === -1) return { status: false, message: "Kolom NO KK tidak ditemukan di sheet Kepala Keluarga." };
+
+    const rowIndexKK = dataKK.findIndex((r, i) => i > 0 && String(r[idxKK]||'').trim() === String(noKK||'').trim());
+    if (rowIndexKK === -1) return { status: false, message: "Kepala keluarga tidak ditemukan." };
+
+    sheetKK.deleteRow(rowIndexKK + 1);
+
+    if (sheetAnggota) {
+      const dataAgt = sheetAnggota.getDataRange().getValues();
+      const headersAgt = dataAgt[0].map(h => String(h).trim());
+      const idxAgtKK = headersAgt.indexOf("NO KK");
+      if (idxAgtKK > -1) {
+        for (let i = dataAgt.length - 1; i >= 1; i--) {
+          if (String(dataAgt[i][idxAgtKK]||'').trim() === String(noKK||'').trim()) {
+            sheetAnggota.deleteRow(i + 1);
+          }
+        }
+      }
+    }
+
+    return { status: true, message: "Kepala Keluarga dan semua anggotanya berhasil dihapus." };
+  } catch (e) {
+    Logger.log("hapusKepalaDanAnggota error: " + e);
+    return { status: false, message: "Error: " + e.toString() };
+  }
+}
+
+
+function getSummaryWarga() {
+  try {
+    const ss = _getSS();
+    const shA = ss.getSheetByName("Anggota Keluarga");
+    if (!shA) return { total:0, asli:0, pendatang:0, laki:0, perempuan:0 };
+
+    const dataA = shA.getDataRange().getValues();
+    if (!dataA || dataA.length < 2) return { total:0, asli:0, pendatang:0, laki:0, perempuan:0 };
+    const headA = dataA[0].map(h => String(h).trim());
+
+    const idxA = {};
+    headA.forEach((h, i) => idxA[h] = i);
+
+    let totalOrang = 0;
+    let laki = 0;
+    let perempuan = 0;
+
+    dataA.slice(1).forEach(r => {
+      if (!r[idxA["Nama Lengkap"]]) return;
+      totalOrang++;
+      const jk = (r[idxA["Jenis Kelamin"]] || "").toString().toLowerCase();
+      if (jk.includes("laki")) laki++;
+      if (jk.includes("perem") || jk.includes("wanita")) perempuan++;
+    });
+
+    const shKK = ss.getSheetByName("Kepala Keluarga");
+    let asliKK = 0, pendatangKK = 0;
+    if (shKK) {
+      const dataKK = shKK.getDataRange().getValues();
+      if (dataKK && dataKK.length > 1) {
+        const headKK = dataKK[0].map(h => String(h).trim());
+        const idxKK = {};
+        headKK.forEach((h, i) => idxKK[h] = i);
+        dataKK.slice(1).forEach(r => {
+          const status = (r[idxKK["Status Warga"]] || "").toString().trim();
+          if (status === "Asli") asliKK++;
+          if (status === "Kontrak" || status === "Kos") pendatangKK++;
+        });
+      }
+    }
+
+    return {
+      total: totalOrang,
+      asli: asliKK,
+      pendatang: pendatangKK,
+      laki: laki,
+      perempuan: perempuan
+    };
+  } catch (e) {
+    Logger.log("getSummaryWarga error: " + e);
+    return { total:0, asli:0, pendatang:0, laki:0, perempuan:0 };
+  }
+}
+
+
+function buatHeaderKKdanAnggota() {
+  const ss = _getSS();
+
+  // Kepala Keluarga
+  const sheetKKName = "Kepala Keluarga";
+  let sheetKK = ss.getSheetByName(sheetKKName);
+  if (!sheetKK) sheetKK = ss.insertSheet(sheetKKName);
+  else sheetKK.clear();
+
+  const headerKK = [
+    "NO KK","NIK","Nama Kepala Klg","Alamat","RT","RW","Desa_Kelurahan",
+    "Kecamatan","Kabupaten_Kota","Provinsi","Kode Pos","Status Warga","Asal Kota"
+  ];
+
+  sheetKK.getRange(1, 1, 1, headerKK.length).setValues([headerKK]);
+  sheetKK.getRange(1, 1, 1, headerKK.length)
+    .setFontWeight("bold")
+    .setBackground("#f1f3f4")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle")
+    .setWrap(true);
+  sheetKK.autoResizeColumns(1, headerKK.length);
+  sheetKK.setFrozenRows(1);
+
+  // Anggota Keluarga
+  const sheetAnggotaName = "Anggota Keluarga";
+  let sheetAnggota = ss.getSheetByName(sheetAnggotaName);
+  if (!sheetAnggota) sheetAnggota = ss.insertSheet(sheetAnggotaName);
+  else sheetAnggota.clear();
+
+  const headerAnggota = [
+    "NO KK","NIK","Nama Lengkap","Hubungan dlm Klg","Jenis Kelamin",
+    "Tempat Lahir","Tanggal Lahir","Agama","Pendidikan","Jenis Pekerjaan",
+    "Status Perkawinan","Kewarganegaraan","No Paspor","No KITAP_KITAS","Ayah Kandung","Ibu Kandung"
+  ];
+
+  sheetAnggota.getRange(1, 1, 1, headerAnggota.length).setValues([headerAnggota]);
+  sheetAnggota.getRange(1, 1, 1, headerAnggota.length)
+    .setFontWeight("bold")
+    .setBackground("#f1f3f4")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle")
+    .setWrap(true);
+  sheetAnggota.autoResizeColumns(1, headerAnggota.length);
+  sheetAnggota.setFrozenRows(1);
+
+  // Jangan panggil SpreadsheetApp.getUi().alert() karena tidak tersedia di Web App
+  return { status: true, message: "Header berhasil dibuat untuk Kepala Keluarga dan Anggota Keluarga." };
+}

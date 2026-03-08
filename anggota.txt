@@ -1,0 +1,35 @@
+<script>
+/* ===============================
+ * SIMPAN ANGGOTA (UI WRAPPER)
+ * =============================== */
+window.simpanAnggotaKeluarga = function () {
+
+  const data = {
+    "NO KK": document.getElementById('agt_noKK')?.value || '',
+    "NIK": document.getElementById('agt_nik')?.value || '',
+    "Nama Lengkap": document.getElementById('agt_nama')?.value || '',
+    "Hubungan dlm Klg": document.getElementById('agt_hubungan')?.value || '',
+    "Jenis Kelamin": document.getElementById('agt_kelamin')?.value || '',
+    "Tempat Lahir": document.getElementById('agt_tempat')?.value || '',
+    "Tanggal Lahir": document.getElementById('agt_tanggal')?.value || '',
+    "Agama": document.getElementById('agt_agama')?.value || '',
+    "Pendidikan": document.getElementById('agt_pendidikan')?.value || '',
+    "Jenis Pekerjaan": document.getElementById('agt_pekerjaan')?.value || '',
+    "Status Perkawinan": document.getElementById('agt_status')?.value || '',
+    "Kewarganegaraan": document.getElementById('agt_kewarganegaraan')?.value || '',
+    "No Paspor": document.getElementById('agt_paspor')?.value || '',
+    "No KITAP_KITAS": document.getElementById('agt_kitap')?.value || '',
+    "Ayah Kandung": document.getElementById('agt_ayah')?.value || '',
+    "Ibu Kandung": document.getElementById('agt_ibu')?.value || ''
+  };
+
+  if (!data["NO KK"]) {
+    alert('NO KK belum terisi');
+    return;
+  }
+
+  showLoading();
+
+  api.simpanAnggota(data); // ⬅️ delegasi ke API
+};
+</script>

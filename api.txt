@@ -1,0 +1,225 @@
+<script>
+
+
+const API = {
+
+  /* =====================
+   * UTIL
+   * ===================== */
+
+  run(fnName, args = [], onSuccess = () => {}, onError = null) {
+    showLoading();
+
+    try {
+      google.script.run
+        .withSuccessHandler(res => {
+          hideLoading();
+          onSuccess(res);
+        })
+        .withFailureHandler(err => {
+          hideLoading();
+          console.error('[API ERROR]', fnName, err);
+          if (onError) onError(err);
+          else alert('Terjadi kesalahan server');
+        })[fnName](...args);
+    } catch (e) {
+      hideLoading();
+      console.error('[API CRASH]', e);
+      alert('API gagal dipanggil');
+    }
+  },
+
+
+  /* =====================
+   * WILAYAH
+   * ===================== */
+
+  getWilayah(cb) {
+    this.run('getWilayah', [], data => {
+      state.wilayah = data || {};
+      state.wilayahLoaded = true;
+      cb && cb(data);
+    });
+  },
+
+
+  /* =====================
+   * KEPALA KELUARGA
+   * ===================== */
+
+  cariKK(noKK, cb) {
+    this.run('getKepalaKeluargaByKK', [noKK], data => {
+      state.noKKAktif = noKK;
+      state.kepala = data;
+      cb && cb(data);
+    });
+  },
+
+  simpanKK(dataA, dataB, cb) {
+    this.run('simpanKepalaDanAnggota', [dataA, dataB], res => {
+      toastSuccess(res.message || 'Berhasil disimpan');
+      cb && cb(res);
+    });
+  },
+
+  updateKK(data, cb) {
+    this.run('updateKepalaKeluarga', [data], res => {
+      toastSuccess(res.message || 'Berhasil diupdate');
+      cb && cb(res);
+    });
+  },
+
+  hapusKK(noKK, cb) {
+    if (!confirm('Yakin hapus Kepala Keluarga & semua anggotanya?')) return;
+    this.run('hapusKepalaDanAnggota', [noKK], res => {
+      toastSuccess(res.message || 'Data dihapus');
+      cb && cb(res);
+    });
+  },
+
+
+  /* =====================
+ * KELUARGA (GABUNGAN)
+ * ===================== */
+  getKeluarga(noKK, cb) {
+    this.run('getKeluargaByKK', [noKK], res => {
+      state.noKKAktif = noKK;
+      state.kepala = res?.kepala || null;
+      state.anggota = res?.anggota || [];
+      cb && cb(res);
+    });
+  },
+
+
+
+  /* =====================
+   * ANGGOTA KELUARGA
+   * ===================== */
+
+  getAnggota(noKK, cb) {
+    this.run('getAnggotaByKK', [noKK], list => {
+      state.anggota = list || [];
+      cb && cb(list);
+    });
+  },
+
+  simpanAnggota(data, cb) {
+    this.run('simpanAnggotaKeluarga', [data], res => {
+      toastSuccess(res.message || 'Anggota ditambahkan');
+      cb && cb(res);
+    });
+  },
+
+  updateAnggota(data, cb) {
+    this.run('updateAnggotaKeluarga', [data], res => {
+      toastSuccess(res.message || 'Anggota diperbarui');
+      cb && cb(res);
+    });
+  },
+
+  hapusAnggota(nik, cb) {
+    if (!confirm('Hapus anggota ini?')) return;
+    this.run('hapusAnggotaKeluarga', [nik], res => {
+      toastSuccess(res.message || 'Anggota dihapus');
+      cb && cb(res);
+    });
+  },
+
+
+  /* =====================
+   * SUMMARY
+   * ===================== */
+
+  getSummary(cb) {
+    this.run('getSummaryWarga', [], data => {
+      cb && cb(data);
+    });
+  }
+
+};
+
+</script>
+
+<script>
+/* ======================================================
+ * SIMPAN KEPALA + ANGGOTA (FINAL CLEAN)
+ * ====================================================== */
+
+window.simpanKepalaDanAnggota = function () {
+
+  const dataA = {
+    "NO KK": $('kk_no').value.trim(),
+    "NIK": $('kk_nik').value.trim(),
+    "Nama Kepala Klg": $('kk_nama').value.trim(),
+    "Alamat": $('kk_alamat').value.trim(),
+    "RT": $('sel_rt').value,
+    "RW": $('sel_rw').value,
+    "Desa_Kelurahan": $('sel_desa').value,
+    "Kecamatan": $('sel_kec').value,
+    "Kabupaten_Kota": $('sel_kab').value,
+    "Provinsi": $('sel_prov').value,
+    "Kode Pos": $('kk_kodepos').value.trim(),
+    "Status Warga": $('kk_statuswarga').value,
+    "Asal Kota": $('kk_asalkota')?.value || ''
+  };
+
+  const v = validateKK(dataA);
+  if (!v.valid) {
+    alert(v.message);
+    return;
+  }
+
+  const dataB = {
+    "NO KK": dataA["NO KK"],
+    "NIK": dataA["NIK"],
+    "Nama Lengkap": dataA["Nama Kepala Klg"],
+    "Hubungan dlm Klg": "Kepala Keluarga",
+    "Jenis Kelamin": $('b_kelamin').value,
+    "Tempat Lahir": $('b_tempatlahir').value,
+    "Tanggal Lahir": $('b_tgllahir').value,
+    "Agama": $('b_agama').value,
+    "Pendidikan": $('b_pendidikan').value,
+    "Jenis Pekerjaan": $('b_pekerjaan').value,
+    "Status Perkawinan": $('b_status').value,
+    "Kewarganegaraan": $('b_kewarganegaraan').value,
+    "No Paspor": $('b_paspor').value,
+    "No KITAP_KITAS": $('b_kitap').value,
+    "Ayah Kandung": $('b_ayah').value,
+    "Ibu Kandung": $('b_ibu').value
+  };
+
+  API.run(
+    'simpanKepalaDanAnggota',
+    [dataA, dataB],
+    res => {
+      toastSuccess(res.message);
+      closeModal();
+      loadSummaryGlobal();
+      $('searchKK').value = dataA["NO KK"];
+      cariKeluarga();
+    }
+  );
+};
+</script>
+
+<script>
+/* ===============================
+ * API — ANGGOTA
+ * =============================== */
+window.api = window.api || {};
+
+api.simpanAnggota = function (data) {
+  google.script.run
+    .withSuccessHandler(res => {
+      hideLoading();
+      alert(res.message || 'Anggota berhasil disimpan');
+      closeModalAnggota();
+      cariKeluarga(); // refresh
+    })
+    .withFailureHandler(err => {
+      hideLoading();
+      alert(err.message || err);
+    })
+    .simpanAnggotaKeluarga(data);
+};
+</script>
